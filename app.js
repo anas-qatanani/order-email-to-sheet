@@ -60,9 +60,18 @@ function renderGrid(flashFrom = -1) {
       KEYS.map(k => `<td class="${k === 'qty' ? 'num' : ''}">${r && k === 'customer' ? `<button data-email="${r.source}" aria-label="Open source email from ${esc(r[k])}">${esc(r[k])}</button>` : r ? esc(r[k]) : ''}</td>`).join('') + '</tr>';
   }
   $('grid').innerHTML = head + title + body;
+  highlightSource();
+}
+
+function highlightSource() {
+  const id = $('read').dataset.source;
+  for (const cell of $('grid').querySelectorAll('button[data-email]')) {
+    cell.closest('tr').classList.toggle('linked', cell.dataset.email === id);
+  }
 }
 
 function renderStats() {
+  $('progress').value = Object.keys(state.done).length;
   $('sOrders').textContent = orders();
   $('sRows').textContent = state.rows.length;
   $('sSaved').textContent = orders() * 6 + ' min';
@@ -87,6 +96,7 @@ async function run(speed = 1) {
     const from = state.rows.length;
     state.rows.push(...res.rows.map(row => ({...row, source: e.id})));
     renderList(); renderGrid(from); renderStats();
+    if (res.isOrder) $('list').children[emails.indexOf(e)].classList.add('matched');
     const g = $('grid').parentElement, tr = [...g.querySelectorAll('tr.flash')].at(-1); // follow new rows only when they fall off screen
     if (tr && tr.offsetTop + tr.offsetHeight > g.scrollTop + g.clientHeight) g.scrollTop = tr.offsetTop + tr.offsetHeight - g.clientHeight;
     if (res.isOrder) {
@@ -97,12 +107,17 @@ async function run(speed = 1) {
     }
     await sleep(700 * speed); if (my !== runId) return;
   }
+  $('list').querySelector('.matched')?.classList.remove('matched');
   $('run').disabled = false;
   $('run').textContent = 'Run again';
   $('status').innerHTML = `Done. ${orders()} orders, ${state.rows.length} rows, 0 typed by hand. Click any email to see what was read.`;
 }
 
 function openEmail(id) {
+  $('read').dataset.source = id;
+  highlightSource();
+  const linked = $('grid').querySelector('tr.linked');
+  if (linked) $('grid').parentElement.scrollTop = Math.max(0, linked.offsetTop - 60);
   $('read').scrollTop = 0;
   const e = emails.find(x => x.id === id);
   const res = extract(e);
@@ -114,13 +129,16 @@ function openEmail(id) {
     <h2>${esc(e.subject)} ${chip(res)}</h2>
     <div class="sender"><span class="avatar s">${esc(e.from_name[0])}</span><div><b>${esc(e.from_name)}</b> <span class="addr">&lt;${esc(e.from_addr)}&gt;</span><div class="tome">to me</div></div><span class="rtime">${e.time}</span></div>
     <div class="body">${lines}</div>
-    <p class="note">${res.isOrder ? 'Yellow = the fields used for spreadsheet rows.' : 'No order lines found, so nothing was written.'}</p>`;
+    <p class="note">${res.isOrder ? 'Highlighted fields become cells in the order sheet.' : 'No order lines found, so nothing was written.'}</p>`;
   $('list').hidden = $('tabs').hidden = $('tool').hidden = true; $('read').hidden = false;
   $('back').onclick = closeEmail;
   $('back').focus({preventScroll:true});
   if (matchMedia('(max-width:900px)').matches) $('read').scrollIntoView({block:'nearest'});
 }
-function closeEmail() { $('read').hidden = true; $('list').hidden = $('tabs').hidden = $('tool').hidden = false; }
+function closeEmail() {
+  delete $('read').dataset.source;
+  highlightSource();
+  $('read').hidden = true; $('list').hidden = $('tabs').hidden = $('tool').hidden = false; }
 
 $('list').addEventListener('click', ev => {
   const row = ev.target.closest('.row');
