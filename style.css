@@ -183,7 +183,7 @@ progress::-moz-progress-bar{background:var(--accent)}
 details,footer{padding:16px 0;color:var(--soft);font-size:14px}
 summary{cursor:pointer;font-weight:600}
 details p{max-width:80ch;margin-top:10px}
-footer{border-top:1px solid var(--line);flex-wrap:wrap}
+footer{flex-wrap:wrap}
 @media(max-width:900px){
  .monitor{display:grid;gap:10px;padding:12px 14px}
  progress{width:100%}
