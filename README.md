@@ -27,7 +27,7 @@ The parts that change per company are the inbox, the fields and where the rows g
 ## How it was built
 A static page: the inbox, the reader and the sheet all run in your browser. The demo reader uses fixed rules so it runs free and offline. The version for a real firm reads emails with an AI model and connects to the real inbox and sheet. The source code is private; ask on a call if you want to see it.
 
-Gmail and Google Sheets are trademarks of Google LLC. This page only looks like them to show where the automation works; it is not connected to Google.
+Gmail and Google Sheets are trademarks of Google LLC. Both interfaces are simulated. Select any customer in the sheet to review the source email. The default sample produces 7 orders, 13 rows and 3 skipped messages. The 42-minute estimate assumes 6 minutes per order.
 
 ---
 Built by Anas Qatanani · [AI-Driven](https://www.linkedin.com/company/ai-driven-tech) · [Book a 15-min call](https://calendly.com/anas-aidriven/15min)

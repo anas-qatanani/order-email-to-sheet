@@ -13,10 +13,15 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const orders = () => Object.values(state.done).filter(d => d.isOrder).length;
 
-let state, runId = 0, running = false, onStep = () => {};
+let state, runId = 0;
 
 function reset() {
-  runId++; running = false;
+  runId++;
+  $('cellref').textContent = 'A1';
+  $('fx').textContent = '';
+  $('grid').parentElement.scrollTo(0,0);
+  $('list').scrollTop = 0;
+  $('run').textContent = 'Run automation';
   state = { done: {}, rows: [] };
   $('run').disabled = false;
   $('status').innerHTML = '10 emails are waiting in the inbox. Press <b>Run automation</b>.';
@@ -32,7 +37,7 @@ function renderList(active) {
   $('list').innerHTML = emails.map(e => {
     const d = state.done[e.id];
     const snippet = e.body.replace(/\s+/g, ' ').slice(0, 90);
-    return `<div class="row ${d ? '' : 'unread'} ${active === e.id ? 'active' : ''}" data-id="${e.id}">
+    return `<div class="row ${d ? '' : 'unread'} ${active === e.id ? 'active' : ''}" role="button" tabindex="0" data-id="${e.id}">
       <span class="lead">${ic('box', 'i sm')}${ic('star', 'i sm')}</span>
       <span class="from">${esc(e.from_name)}</span>
       <span class="subj">${chip(d, active === e.id)}<b>${esc(e.subject)}</b><span class="snip"> - ${esc(snippet)}</span></span>
@@ -52,7 +57,7 @@ function renderGrid(flashFrom = -1) {
   for (let i = 0; i < n; i++) {
     const r = state.rows[i];
     body += `<tr class="${r && flashFrom >= 0 && i >= flashFrom ? 'flash' : ''}"><th>${i + 2}</th>` +
-      KEYS.map(k => `<td class="${k === 'qty' ? 'num' : ''}">${r ? esc(r[k]) : ''}</td>`).join('') + '</tr>';
+      KEYS.map(k => `<td class="${k === 'qty' ? 'num' : ''}">${r && k === 'customer' ? `<button data-email="${r.source}" aria-label="Open source email from ${esc(r[k])}">${esc(r[k])}</button>` : r ? esc(r[k]) : ''}</td>`).join('') + '</tr>';
   }
   $('grid').innerHTML = head + title + body;
 }
@@ -64,20 +69,23 @@ function renderStats() {
 }
 
 async function run(speed = 1) {
+  reset();
+  $('run').textContent = 'Running…';
   const my = ++runId;
-  $('run').disabled = true; running = true;
+  $('run').disabled = true;
   closeEmail();
   for (const e of emails) {
     if (state.done[e.id]) continue;
-    onStep(e);
     $('status').innerHTML = `Reading <b>${esc(e.subject)}</b> from ${esc(e.from_name)}…`;
     renderList(e.id);
-    document.querySelector('.row.active')?.scrollIntoView({ block: 'nearest' });
+    const active = $('list').querySelector('.active');
+    const over = active.getBoundingClientRect().bottom - $('list').getBoundingClientRect().bottom;
+    if (over > 0) $('list').scrollTop += over;
     await sleep(900 * speed); if (my !== runId) return;
     const res = extract(e);
     state.done[e.id] = res;
     const from = state.rows.length;
-    state.rows.push(...res.rows);
+    state.rows.push(...res.rows.map(row => ({...row, source: e.id})));
     renderList(); renderGrid(from); renderStats();
     const g = $('grid').parentElement, tr = [...g.querySelectorAll('tr.flash')].at(-1); // follow new rows only when they fall off screen
     if (tr && tr.offsetTop + tr.offsetHeight > g.scrollTop + g.clientHeight) g.scrollTop = tr.offsetTop + tr.offsetHeight - g.clientHeight;
@@ -89,11 +97,13 @@ async function run(speed = 1) {
     }
     await sleep(700 * speed); if (my !== runId) return;
   }
-  running = false;
+  $('run').disabled = false;
+  $('run').textContent = 'Run again';
   $('status').innerHTML = `Done. ${orders()} orders, ${state.rows.length} rows, 0 typed by hand. Click any email to see what was read.`;
 }
 
 function openEmail(id) {
+  $('read').scrollTop = 0;
   const e = emails.find(x => x.id === id);
   const res = extract(e);
   const lines = e.body.split('\n').map(l => {
@@ -104,45 +114,53 @@ function openEmail(id) {
     <h2>${esc(e.subject)} ${chip(res)}</h2>
     <div class="sender"><span class="avatar s">${esc(e.from_name[0])}</span><div><b>${esc(e.from_name)}</b> <span class="addr">&lt;${esc(e.from_addr)}&gt;</span><div class="tome">to me</div></div><span class="rtime">${e.time}</span></div>
     <div class="body">${lines}</div>
-    <p class="note">${res.isOrder ? 'Yellow = what the automation read and wrote to the sheet.' : 'No order lines found, so nothing was written.'}</p>`;
+    <p class="note">${res.isOrder ? 'Yellow = the fields used for spreadsheet rows.' : 'No order lines found, so nothing was written.'}</p>`;
   $('list').hidden = $('tabs').hidden = $('tool').hidden = true; $('read').hidden = false;
   $('back').onclick = closeEmail;
+  $('back').focus({preventScroll:true});
+  if (matchMedia('(max-width:900px)').matches) $('read').scrollIntoView({block:'nearest'});
 }
 function closeEmail() { $('read').hidden = true; $('list').hidden = $('tabs').hidden = $('tool').hidden = false; }
 
 $('list').addEventListener('click', ev => {
   const row = ev.target.closest('.row');
-  if (row && !running) openEmail(Number(row.dataset.id));
+  if (row) openEmail(Number(row.dataset.id));
 });
 $('run').onclick = () => run();
 $('reset').onclick = reset;
 reset();
 
-// Film mode (?film): the same page, run by itself with captions, for the screen recording.
+
+$('list').addEventListener('keydown', event => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    event.target.click();
+  }
+});
+$('grid').onclick = event => {
+  const button = event.target.closest('[data-email]');
+  if (button) openEmail(Number(button.dataset.email));
+};
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('read').hidden) closeEmail();
+});
+$('theme').onclick = () => {
+  $('theme').textContent = document.body.classList.toggle('dark') ? 'Light' : 'Dark';
+};
+
 async function film() {
-  document.body.classList.add('film');
-  const cap = t => { $('cap').hidden = !t; $('cap').innerHTML = t || ''; };
-  const card = async (html, ms) => { $('card').innerHTML = html; $('card').hidden = false; await sleep(ms); $('card').hidden = true; };
-  await sleep(400);
-  await card('<p class="k">Every day, someone types order emails into a spreadsheet.</p><p class="s">By hand. One by one.</p>', 3800);
-  cap('10 new emails. Some are orders. Some are not.'); await sleep(3200);
-  cap('One click. The automation reads every email.');
-  onStep = e => {
-    if (e.id === 1) cap('An order → each product becomes a row: customer, quantity, date, reference.');
-    if (e.id === 2) cap('A newsletter → not an order. Skipped, nothing written.');
-    if (e.id === 3) cap('Swedish email? Same result.');
-    if (e.id === 6) cap('Three products → three rows.');
-    if (e.id === 8) cap('Not an order either. The sheet stays clean.');
-    if (e.id === 9) cap('Nobody typed anything.');
-  };
-  await sleep(1200);
-  await run(0.85);
-  cap(`Done: ${orders()} orders, ${state.rows.length} rows, 0 typed by hand.`); await sleep(3200);
+  await sleep(3000);
+  if (runId !== 1) return;
+  const playback = run(1.125);
+  const id = runId;
+  await playback;
+  await sleep(2000);
+  if (id !== runId) return;
   openEmail(6);
-  cap('Yellow = exactly what it read.'); await sleep(3600);
-  closeEmail(); cap('');
-  await card('<p class="k">0 orders typed by hand.<br>About 42 minutes saved today.</p><p class="s">Built for a real 12-person company. Shown here with sample data.</p>', 4200);
-  await card('<p class="logo big">ΛD</p><p class="k">AI-Driven</p><p class="s">Automations for small businesses · Göteborg<br>calendly.com/anas-aidriven/15min</p>', 4000);
+  await sleep(6000);
+  if (id !== runId) return;
+  closeEmail();
+  await sleep(3000);
   document.title = 'FILM DONE';
 }
 if (FILM) film();
